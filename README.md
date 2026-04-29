@@ -35,21 +35,40 @@ SECRET_ACCESS_KEY=your-secret-access-key
 uv run python main.py
 ```
 
-`main.py` loads the `.env` file and starts the camera app with a 30 second
-rolling buffer:
+By default, the app uses the first available local camera and keeps a 30 second
+rolling buffer. You can override the capture settings with CLI flags:
 
-```python
-app = CameraApp(duration_seconds=30, ...)
+```bash
+uv run python main.py --duration 60 --camera 1
 ```
 
-Change `duration_seconds` in `main.py` to adjust how much recent footage is kept
-before upload.
+Run without an OpenCV preview window:
+
+```bash
+uv run python main.py --headless
+```
+
+Use an IP camera or stream URL:
+
+```bash
+uv run python main.py --camera rtsp://user:password@192.168.1.50:554/stream1 --headless
+```
+
+Available flags:
+
+- `--camera`: local camera index, video path, or stream URL. If omitted, the app
+  scans local camera indexes and uses the first one it can open.
+- `--duration`: seconds of recent footage to keep in memory. Defaults to `30`.
+- `--buffer-size`: maximum number of frames in the ring buffer. By default this
+  is calculated from the measured FPS and duration.
+- `--headless`: skip the OpenCV preview window.
 
 ## Controls
 
 - `Ctrl+C`: stop capture, encode the buffered footage, and upload it as
   `recording_YYYYMMDD_HHMMSS.mp4`
-- `q`: quit without saving or uploading
+- `q`: quit without saving or uploading. Only available when not running
+  headless.
 
 ## How It Works
 

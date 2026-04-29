@@ -10,6 +10,8 @@ class CameraApp:
     def __init__(
         self, duration_seconds=10,
         buffer_size=None,
+        camera_source=None,
+        headless=False,
         s3_bucket_url='',
         s3_bucket_name='',
         secret_access_key='',
@@ -21,6 +23,9 @@ class CameraApp:
         self.frames_saved = False
         self.save_on_exit = True
         self.duration_seconds = duration_seconds
+        self.buffer_size = buffer_size
+        self.camera_source = camera_source
+        self.headless = headless
         self.actual_recorded_duration = 0
         self.s3_bucket_url = s3_bucket_url
         self.s3_bucket_name = s3_bucket_name
@@ -100,6 +105,27 @@ class CameraApp:
         elapsed = time.monotonic() - start_time
         return frame_count / elapsed if elapsed > 0 else 30
 
+    def open_camera(self):
+        if self.camera_source is not None:
+            cap = cv.VideoCapture(self.camera_source)
+            if cap.isOpened():
+                return cap
+
+            print(f"Failed to open camera source: {self.camera_source}")
+            cap.release()
+            return None
+
+        for index in range(10):
+            cap = cv.VideoCapture(index)
+            if cap.isOpened():
+                print(f"Using camera index {index}")
+                return cap
+
+            cap.release()
+
+        print("Failed to find an available camera")
+        return None
+
     def prune_old_frames(self, now):
         cutoff = now - self.duration_seconds
 
@@ -142,7 +168,8 @@ class CameraApp:
             if self.cap is not None:
                 self.cap.release()
 
-            cv.destroyAllWindows()
+            if not self.headless:
+                cv.destroyAllWindows()
             return
 
         frames, output_fps, buffered_duration = self.get_buffered_frames_and_fps()
@@ -161,12 +188,12 @@ class CameraApp:
         if self.cap is not None:
             self.cap.release()
         
-        cv.destroyAllWindows()
+        if not self.headless:
+            cv.destroyAllWindows()
     
     def run(self, buffer_size=None):
-        self.cap = cv.VideoCapture(0)
-        if not self.cap.isOpened():
-            print("Failed to open camera")
+        self.cap = self.open_camera()
+        if self.cap is None:
             return
         
         print("Measuring actual capture FPS...")
@@ -175,15 +202,18 @@ class CameraApp:
             self.actual_fps = 30
         print(f"Measured FPS: {self.actual_fps:.1f}")
         
-        if buffer_size is None:
-            self.buffer_size = max(1, int(self.actual_fps * self.duration_seconds * 2))
-        else:
-            self.buffer_size = buffer_size
+        effective_buffer_size = buffer_size or self.buffer_size
+        if effective_buffer_size is None:
+            effective_buffer_size = max(1, int(self.actual_fps * self.duration_seconds * 2))
+        self.buffer_size = effective_buffer_size
         
         self.ring_buffer = RingBuffer(self.buffer_size)
         
         print(f"Buffer size: {self.buffer_size} frames (~{self.buffer_size/self.actual_fps:.1f} seconds)")
-        print("Press Ctrl+C to save video, press 'q' to quit without saving")
+        if self.headless:
+            print("Headless mode enabled. Press Ctrl+C to save video")
+        else:
+            print("Press Ctrl+C to save video, press 'q' to quit without saving")
         
         start_time = time.monotonic()
         frame_count = 0
@@ -200,14 +230,15 @@ class CameraApp:
                 self.prune_old_frames(now)
                 frame_count += 1
                 
-                gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
-                cv.imshow('frame', gray)
-                
-                if cv.waitKey(1) == ord('q'):
-                    print("Exiting without saving")
-                    self.save_on_exit = False
-                    self.running = False
-                    break
+                if not self.headless:
+                    gray = cv.cvtColor(frame, cv.COLOR_BGR2GRAY)
+                    cv.imshow('frame', gray)
+
+                    if cv.waitKey(1) == ord('q'):
+                        print("Exiting without saving")
+                        self.save_on_exit = False
+                        self.running = False
+                        break
                     
         except Exception as e:
             print(f"Error: {e}")
